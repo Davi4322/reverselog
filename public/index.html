@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReverseLog — Operación y Logística Inversa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    @media print {
+      body * { visibility: hidden; }
+      #print-label-area, #print-label-area * { visibility: visible; }
+      #print-label-area { position: fixed; left: 0; top: 0; width: 100%; border: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-[#F8FAFC] text-slate-800 antialiased">
+
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+
+  <!-- 1. LOGIN Y CREACIÓN DE WORKSPACE -->
+  <div id="auth-view" class="min-h-screen flex items-center justify-center p-4 bg-[#132238]">
+    <div class="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 p-8">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-[#132238] flex items-center justify-center text-emerald-400 shadow-sm">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="w-6 h-6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/>
+          </svg>
+        </div>
+        <div>
+          <span class="text-xl font-bold tracking-tight text-[#132238] block leading-none">ReverseLog</span>
+          <span class="text-[11px] font-medium text-emerald-600">Plataforma de Logística Inversa</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-6 text-xs font-semibold">
+        <button id="tab-login" onclick="switchAuthTab('login')" class="py-2 rounded-lg bg-white text-[#132238] shadow-xs transition">Iniciar Sesión</button>
+        <button id="tab-company" onclick="switchAuthTab('company')" class="py-2 rounded-lg text-slate-500 hover:text-slate-800 transition">Crear Entorno Empresa</button>
+      </div>
+
+      <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Correo electrónico</label>
+          <input type="email" id="login-email" required placeholder="nombre@empresa.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#132238]">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Contraseña</label>
+          <input type="password" id="login-pass" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#132238]">
+        </div>
+        <button type="submit" class="w-full bg-[#132238] hover:bg-[#1e3557] text-white font-semibold py-2.5 rounded-xl text-sm transition">
+          Entrar al Workspace
+        </button>
+      </form>
+
+      <form id="company-form" onsubmit="handleCreateCompany(event)" class="space-y-3 hidden">
+        <input type="text" id="comp-name" required placeholder="Nombre de la Empresa (Ej. Inges Perú)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <input type="text" id="comp-slug" required placeholder="Identificador único (ej. inges-peru)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <input type="text" id="comp-admin" required placeholder="Tu Nombre y Apellidos (Admin)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <input type="email" id="comp-email" required placeholder="Correo Administrador" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <input type="password" id="comp-pass" required placeholder="Contraseña" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+          Crear Workspace y Comenzar
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. PORTAL PÚBLICO PARA CLIENTES (?empresa=slug) -->
+  <div id="public-portal-view" class="hidden min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+    <div class="max-w-lg w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8 space-y-6">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-[#132238] flex items-center justify-center text-emerald-400">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="w-5 h-5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          </div>
+          <div>
+            <span class="text-[11px] font-semibold text-emerald-600 uppercase">Portal de Devoluciones</span>
+            <h2 id="public-company-title" class="text-base font-bold text-slate-900 leading-none">Empresa</h2>
+          </div>
+        </div>
+        <div class="flex gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium">
+          <button id="pub-tab-new" onclick="switchPublicTab('new')" class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs">Nueva solicitud</button>
+          <button id="pub-tab-track" onclick="switchPublicTab('track')" class="px-3 py-1.5 rounded-lg text-slate-500">Seguimiento</button>
+        </div>
+      </div>
+
+      <form id="pub-new-form" onsubmit="submitPublicRma(event)" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <input type="text" id="pub-customer" required placeholder="Nombre completo" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+          <input type="text" id="pub-order" placeholder="N° Pedido (Ej. ped-201-12)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        </div>
+        <input type="email" id="pub-email" required placeholder="Correo electrónico" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <input type="text" id="pub-product" required placeholder="Producto a devolver" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <textarea id="pub-reason" required rows="2" placeholder="Motivo de la devolución..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></textarea>
+
+        <!-- EVIDENCIA OBLIGATORIA AL REGISTRAR -->
+        <div class="border-2 border-dashed border-emerald-300 rounded-xl p-3.5 bg-emerald-50/40 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-slate-800">📷 Evidencia fotográfica <span class="text-rose-600">* (Obligatorio)</span></label>
+            <span class="text-[10px] font-medium text-slate-500">1 a 4 fotos</span>
+          </div>
+          <input type="file" id="pub-photos" accept="image/*" multiple required onchange="previewSelectedFiles('pub-photos', 'pub-preview')" class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#132238] file:text-white hover:file:bg-[#1e3557] cursor-pointer">
+          <div id="pub-preview" class="grid grid-cols-4 gap-2 empty:hidden pt-1"></div>
+        </div>
+
+        <button type="submit" id="pub-submit-btn" class="w-full bg-[#132238] hover:bg-[#1e3557] text-white font-medium py-2.5 rounded-xl text-sm transition">
+          Registrar solicitud
+        </button>
+        <div id="pub-result" class="hidden p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-center"></div>
+      </form>
+
+      <div id="pub-track-box" class="hidden space-y-4">
+        <div class="flex gap-2">
+          <input type="text" id="track-code-input" placeholder="Ej. RL-2026-0001" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-mono uppercase">
+          <button onclick="trackRmaPublic()" class="bg-[#132238] text-white px-4 py-2 rounded-xl text-xs font-medium">Consultar</button>
+        </div>
+        <div id="track-result-container" class="space-y-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. WORKSPACE PRINCIPAL -->
+  <div id="app-view" class="hidden min-h-screen flex flex-col lg:flex-row">
+    <aside class="w-full lg:w-60 bg-[#132238] text-slate-300 flex flex-col justify-between shrink-0 select-none">
+      <div class="p-4 space-y-6">
+        <div class="flex items-center gap-2.5 px-2 pt-1">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="w-5 h-5 text-emerald-400">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+          </svg>
+          <span class="font-bold text-white text-base tracking-tight">ReverseLog</span>
+        </div>
+
+        <div class="bg-[#1B2E4B] border border-white/10 rounded-xl p-2.5 flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold text-xs flex items-center justify-center">RL</div>
+          <div class="min-w-0">
+            <p id="header-company" class="text-xs font-semibold text-white truncate">Empresa</p>
+            <p id="sidebar-role-label" class="text-[11px] text-slate-400">Administrador</p>
+          </div>
+        </div>
+
+        <div class="space-y-5">
+          <div>
+            <p class="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/80 mb-1.5">Operación</p>
+            <nav class="space-y-0.5">
+              <button onclick="switchTab('resumen')" id="nav-resumen" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#1F3554] text-white"><span>⊞</span> Resumen</button>
+              <button onclick="switchTab('devoluciones')" id="nav-devoluciones" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-white/5"><span>⇄</span> Devoluciones</button>
+            </nav>
+          </div>
+
+          <div>
+            <p class="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/80 mb-1.5">Catálogos</p>
+            <nav class="space-y-0.5">
+              <button onclick="switchTab('productos')" id="nav-productos" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-white/5"><span>◫</span> Productos</button>
+              <button onclick="switchTab('clientes')" id="nav-clientes" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-white/5"><span>☺</span> Clientes</button>
+            </nav>
+          </div>
+
+          <div id="control-group">
+            <p class="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/80 mb-1.5">Control</p>
+            <nav class="space-y-0.5">
+              <button onclick="switchTab('informes')" id="nav-informes" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-white/5"><span>ılı</span> Informes</button>
+              <button onclick="switchTab('usuarios')" id="nav-usuarios" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-white/5"><span>🛡</span> Usuarios y acceso</button>
+            </nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-white/10 space-y-3">
+        <div class="flex items-center justify-between text-[11px] px-1">
+          <span class="flex items-center gap-1.5 text-emerald-400 font-medium"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Servicio disponible</span>
+          <span class="text-slate-400">LIVE</span>
+        </div>
+        <div class="flex items-center justify-between bg-[#1B2E4B] p-2.5 rounded-xl">
+          <div class="flex items-center gap-2 min-w-0">
+            <div id="user-initials" class="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center justify-center shrink-0">DC</div>
+            <div class="min-w-0">
+              <p id="header-user-name" class="text-xs font-semibold text-white truncate">Usuario</p>
+              <p id="header-user-role" class="text-[10px] text-slate-400">Rol</p>
+            </div>
+          </div>
+          <button onclick="logout()" title="Cerrar sesión" class="text-slate-400 hover:text-rose-400 text-xs px-1.5">↪</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="bg-white border-b border-slate-200/80 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs text-slate-400 flex items-center gap-2">
+          <span>ReverseLog</span><span>›</span><span id="breadcrumb-current" class="font-medium text-slate-700">Resumen</span>
+        </div>
+        <div class="flex items-center gap-4">
+          <div class="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-500">
+            <span>Portal clientes:</span>
+            <a id="public-link" target="_blank" class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-mono underline"></a>
+          </div>
+          <span class="inline-flex items-center gap-1.5 text-xs text-emerald-600 font-medium"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Operación en vivo</span>
+        </div>
+      </header>
+
+      <!-- VISTA 1: RESUMEN -->
+      <main id="view-resumen" class="tab-view p-6 md:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Vista General · Operación</p>
+            <h1 class="text-2xl font-bold text-slate-900 mt-0.5">Resumen</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Una mirada clara al estado actual de las devoluciones.</p>
+          </div>
+          <button onclick="openNewRmaModal()" class="bg-[#132238] hover:bg-[#1e3557] text-white text-xs font-medium px-4 py-2.5 rounded-xl transition shadow-xs">+ Nueva devolución</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+            <div class="flex justify-between items-start"><span class="text-xs font-medium text-slate-500">Devoluciones activas</span><span class="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-xs">🕒</span></div>
+            <p id="kpi-solicitadas" class="text-2xl font-bold text-slate-900 mt-3">0</p>
+            <p class="text-[11px] text-slate-400 mt-1">Pendientes de recepción</p>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+            <div class="flex justify-between items-start"><span class="text-xs font-medium text-slate-500">Productos recibidos</span><span class="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-xs">📥</span></div>
+            <p id="kpi-recibidas" class="text-2xl font-bold text-slate-900 mt-3">0</p>
+            <p class="text-[11px] text-slate-400 mt-1">Esperan inspección</p>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+            <div class="flex justify-between items-start"><span class="text-xs font-medium text-slate-500">En inspección</span><span class="w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center text-xs">📋</span></div>
+            <p id="kpi-inspeccion" class="text-2xl font-bold text-slate-900 mt-3">0</p>
+            <p class="text-[11px] text-slate-400 mt-1">Revisión en curso</p>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+            <div class="flex justify-between items-start"><span class="text-xs font-medium text-slate-500">Resueltas</span><span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs">✓</span></div>
+            <p id="kpi-cerradas" class="text-2xl font-bold text-slate-900 mt-3">0</p>
+            <p class="text-[11px] text-slate-400 mt-1">Cerradas y documentadas</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
+            <div class="flex items-center justify-between mb-4">
+              <div><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Seguimiento</p><h2 class="text-sm font-bold text-slate-900">Devoluciones recientes</h2></div>
+              <button onclick="switchTab('devoluciones')" class="text-xs font-medium text-slate-600 hover:text-slate-900">Ver todas ›</button>
+            </div>
+            <div id="recent-rmas-list" class="divide-y divide-slate-100"></div>
+          </div>
+
+          <div class="bg-[#F3F8F5] rounded-2xl border border-emerald-200/60 p-5 flex flex-col justify-between">
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Pulso de operación</p>
+              <h3 class="text-base font-bold text-slate-900 mt-1">El proceso, a la vista.</h3>
+              <p class="text-xs text-slate-500 mt-1 leading-relaxed">Cada caso avanza con una secuencia definida, desde la solicitud hasta el cierre documentado.</p>
+              <div class="mt-6 space-y-3.5 text-xs">
+                <div class="flex items-center justify-between"><span class="flex items-center gap-2 text-slate-600"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Solicitadas</span><span id="pulse-solicitadas" class="font-bold text-slate-900">0</span></div>
+                <div class="flex items-center justify-between"><span class="flex items-center gap-2 text-slate-600"><span class="w-2 h-2 rounded-full bg-blue-500"></span> En proceso</span><span id="pulse-proceso" class="font-bold text-slate-900">0</span></div>
+                <div class="flex items-center justify-between"><span class="flex items-center gap-2 text-slate-600"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Cerradas</span><span id="pulse-cerradas" class="font-bold text-slate-900">0</span></div>
+              </div>
+            </div>
+            <p class="text-[11px] text-emerald-700/80 pt-4 border-t border-emerald-200/60 mt-6">● Datos sincronizados con la operación</p>
+          </div>
+        </div>
+      </main>
+
+      <!-- VISTA 2: DEVOLUCIONES -->
+      <main id="view-devoluciones" class="tab-view hidden p-6 md:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Operación · Devoluciones</p>
+            <h1 class="text-2xl font-bold text-slate-900 mt-0.5">Devoluciones</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Busca casos, revisa su estado y valida la evidencia fotográfica.</p>
+          </div>
+          <button onclick="openNewRmaModal()" class="bg-[#132238] hover:bg-[#1e3557] text-white text-xs font-medium px-4 py-2.5 rounded-xl transition">+ Nueva devolución</button>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-4 shadow-2xs">
+          <div class="flex flex-wrap gap-3">
+            <input type="text" id="search-input" oninput="renderRmaTable()" placeholder="Buscar código, cliente, pedido o producto" class="flex-1 min-w-[220px] px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#132238]">
+            <select id="filter-stage" onchange="renderRmaTable()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-600">
+              <option value="ALL">Todos los estados</option>
+              <option value="Solicitado">Solicitado</option>
+              <option value="Recibido">Recibido</option>
+              <option value="Inspección">Inspección</option>
+              <option value="Cerrado">Cerrado</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase">
+                  <th class="py-3 px-4">Devolución</th>
+                  <th class="py-3 px-4">Cliente / Pedido</th>
+                  <th class="py-3 px-4">Producto</th>
+                  <th class="py-3 px-4">Evidencia</th>
+                  <th class="py-3 px-4">Responsable</th>
+                  <th class="py-3 px-4">Estado</th>
+                  <th class="py-3 px-4 text-right"></th>
+                </tr>
+              </thead>
+              <tbody id="rma-table-body" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+
+      <!-- VISTA 3: PRODUCTOS -->
+      <main id="view-productos" class="tab-view hidden p-6 md:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <div class="flex items-center justify-between">
+          <div><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Catálogo · Productos</p><h1 class="text-2xl font-bold text-slate-900 mt-0.5">Productos</h1></div>
+          <button onclick="openProductModal()" class="bg-[#132238] text-white text-xs font-medium px-4 py-2.5 rounded-xl">+ Nuevo producto</button>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <table class="w-full text-left border-collapse">
+            <thead><tr class="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase bg-slate-50/50"><th class="py-3.5 px-5">Producto / SKU</th><th class="py-3.5 px-5">Categoría</th><th class="py-3.5 px-5">Precio</th><th class="py-3.5 px-5">Stock Ref.</th><th class="py-3.5 px-5">Estado</th></tr></thead>
+            <tbody id="products-table-body" class="divide-y divide-slate-100 text-xs"></tbody>
+          </table>
+        </div>
+      </main>
+
+      <!-- VISTA 4: CLIENTES -->
+      <main id="view-clientes" class="tab-view hidden p-6 md:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <div class="flex items-center justify-between">
+          <div><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Catálogo · Clientes</p><h1 class="text-2xl font-bold text-slate-900 mt-0.5">Clientes</h1></div>
+          <button onclick="openCustomerModal()" class="bg-[#132238] text-white text-xs font-medium px-4 py-2.5 rounded-xl">+ Nuevo cliente</button>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <table class="w-full text-left border-collapse">
+            <thead><tr class="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase bg-slate-50/50"><th class="py-3.5 px-5">Cliente</th><th class="py-3.5 px-5">Documento</th><th class="py-3.5 px-5">Correo</th><th class="py-3.5 px-5">Teléfono</th></tr></thead>
+            <tbody id="customers-table-body" class="divide-y divide-slate-100 text-xs"></tbody>
+          </table>
+        </div>
+      </main>
+
+      <!-- VISTA 5: INFORMES -->
+      <main id="view-informes" class="tab-view hidden p-6 md:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <div class="flex items-center justify-between">
+          <div><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Control · Informes</p><h1 class="text-2xl font-bold text-slate-900 mt-0.5">Informes</h1></div>
+          <button onclick="exportCSV()" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold px-4 py-2.5 rounded-xl shadow-2xs">↓ Exportar CSV</button>
+        </div>
+        <div id="reports-grid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+      </main>
+
+      <!-- VISTA 6: USUARIOS Y ACCESO -->
+      <main id="view-usuarios" class="tab-view hidden p-6 md:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <div><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Control · Accesos</p><h1 class="text-2xl font-bold text-slate-900 mt-0.5">Usuarios y acceso</h1></div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
+            <div class="flex justify-between items-center"><h2 class="text-sm font-bold text-slate-900">Equipo autorizado</h2><span id="team-count" class="text-xs text-slate-400">0 personas</span></div>
+            <div id="users-list" class="divide-y divide-slate-100"></div>
+          </div>
+          <div class="bg-[#F3F8F5] rounded-2xl border border-emerald-200/70 p-5 h-fit space-y-4">
+            <h3 class="text-base font-bold text-slate-900">Invitar a una persona</h3>
+            <form onsubmit="createMember(event)" class="space-y-3">
+              <input type="text" id="mem-name" required placeholder="Nombre y apellidos" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+              <input type="email" id="mem-email" required placeholder="nombre@empresa.com" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+              <input type="password" id="mem-pass" required placeholder="Contraseña inicial" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+              <select id="mem-role" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                <option value="staff">Operador</option>
+                <option value="admin">Administrador</option>
+              </select>
+              <button type="submit" class="w-full bg-[#132238] hover:bg-[#1e3557] text-white font-semibold py-2.5 rounded-xl text-xs transition">Autorizar acceso →</button>
+            </form>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- DRAWER LATERAL: EVIDENCIA VISUAL OPCIONAL EN PROCESO, INSPECCIÓN Y TIMELINE -->
+  <div id="detail-drawer" class="fixed inset-0 bg-slate-900/40 hidden justify-end z-50">
+    <div class="bg-white w-full max-w-lg h-full shadow-2xl p-6 overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+        <div>
+          <span id="drawer-code" class="font-mono text-xs font-bold text-emerald-700">RL-2026-0001</span>
+          <h3 id="drawer-product" class="text-base font-bold text-slate-900 mt-0.5">Producto</h3>
+          <p id="drawer-customer" class="text-xs text-slate-500">Cliente</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="window.print()" title="Imprimir etiqueta RMA" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-semibold text-xs hover:bg-emerald-100">🖨 Guía</button>
+          <button onclick="closeDrawer()" class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 font-bold text-xs">✕</button>
+        </div>
+      </div>
+
+      <div id="print-label-area" class="border border-dashed border-slate-300 rounded-xl p-3.5 flex items-center justify-between bg-slate-50/50">
+        <div class="space-y-0.5">
+          <p class="text-[10px] font-bold uppercase text-slate-400">Etiqueta de Retorno · ReverseLog</p>
+          <p id="label-code" class="font-mono font-extrabold text-sm text-slate-900">RL-2026-0000</p>
+          <p id="label-info" class="text-[11px] text-slate-600">Producto · Cliente</p>
+        </div>
+        <img id="label-qr" alt="QR RMA" class="w-16 h-16 rounded-lg border border-slate-200 bg-white p-1" />
+      </div>
+
+      <!-- EVIDENCIA FOTOGRÁFICA Y ADICIÓN OPCIONAL DURANTE EL PROCESO -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Validación Visual</p>
+            <h4 class="text-xs font-bold text-slate-900">Evidencia Fotográfica (Inicial y Proceso)</h4>
+          </div>
+          <span id="evidence-count" class="text-[11px] font-semibold text-slate-400">0 fotos</span>
+        </div>
+
+        <div id="drawer-gallery" class="grid grid-cols-3 gap-2"></div>
+
+        <form onsubmit="uploadInspectionPhotos(event)" class="pt-2 border-t border-slate-100 space-y-2">
+          <p class="text-[11px] text-slate-500">Añadir fotos adicionales durante recepción o inspección (opcional):</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <select id="photo-label" class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-slate-50">
+              <option value="Recepción paquete">Recepción paquete</option>
+              <option value="Estado producto">Estado producto</option>
+              <option value="Daño / Falla">Daño / Falla</option>
+              <option value="Sellado / Reintegro">Sellado / Reintegro</option>
+            </select>
+            <input type="file" id="drawer-photos-input" accept="image/*" multiple required class="flex-1 text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-emerald-50 file:text-emerald-700 cursor-pointer">
+            <button type="submit" id="upload-photo-btn" class="bg-[#132238] text-white px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0">+ Añadir</button>
+          </div>
+        </form>
+      </div>
+
+      <form onsubmit="saveRmaInspection(event)" class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+        <p class="text-xs font-bold text-slate-700">Actualizar Gestión y Triaje</p>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-500 mb-1">Estado</label>
+            <select id="edit-stage" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="Solicitado">Solicitado</option>
+              <option value="Recibido">Recibido</option>
+              <option value="Inspección">Inspección</option>
+              <option value="Cerrado">Cerrado</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-500 mb-1">Condición Física</label>
+            <select id="edit-condition" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="Pendiente revisión">Pendiente revisión</option>
+              <option value="Como nuevo">Como nuevo</option>
+              <option value="Caja dañada">Caja dañada</option>
+              <option value="Falla técnica">Falla técnica</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-500 mb-1">Destino Final</label>
+            <select id="edit-destination" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="Por definir">Por definir</option>
+              <option value="Reintegro a stock">Reintegro a stock</option>
+              <option value="Reacondicionamiento">Reacondicionamiento</option>
+              <option value="Devolución proveedor">Devolución proveedor</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-500 mb-1">Resolución</label>
+            <select id="edit-resolution" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="Pendiente de resolución">Pendiente de resolución</option>
+              <option value="Reembolso">Reembolso</option>
+              <option value="Cambio de producto">Cambio de producto</option>
+              <option value="Nota de crédito">Nota de crédito</option>
+            </select>
+          </div>
+        </div>
+        <input type="text" id="edit-notes" placeholder="Observación de inspección..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+        <button type="submit" class="w-full bg-[#132238] text-white font-semibold py-2.5 rounded-xl text-xs">Guardar cambios</button>
+      </form>
+
+      <div>
+        <h4 class="text-xs font-bold text-slate-700 mb-3">Trazabilidad en vivo</h4>
+        <div id="drawer-timeline" class="space-y-3 border-l-2 border-emerald-200 ml-2 pl-4"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVA DEVOLUCIÓN CON FOTOS OBLIGATORIAS -->
+  <div id="rma-modal" class="fixed inset-0 bg-slate-900/40 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+      <h3 class="font-bold text-base text-slate-900">Nueva devolución</h3>
+      <form onsubmit="createRma(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <input type="text" id="rma-customer" list="customers-datalist" required placeholder="Cliente" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+          <datalist id="customers-datalist"></datalist>
+          <input type="text" id="rma-order" placeholder="Pedido (ej. ped-201)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <input type="text" id="rma-product" list="products-datalist" required placeholder="Producto" class="col-span-2 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+          <datalist id="products-datalist"></datalist>
+          <input type="number" id="rma-qty" value="1" min="1" placeholder="Unid." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        </div>
+        <input type="text" id="rma-reason" required placeholder="Motivo (ej. Producto incorrecto)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        
+        <!-- APARTADO OBLIGATORIO DE IMÁGENES -->
+        <div class="border-2 border-dashed border-emerald-300 rounded-xl p-3 bg-emerald-50/40 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-bold text-slate-800">📷 Fotos de evidencia <span class="text-rose-600">* (Obligatorio)</span></label>
+            <span class="text-[10px] text-slate-500">1 a 4 fotos</span>
+          </div>
+          <input type="file" id="rma-photos" accept="image/*" multiple required onchange="previewSelectedFiles('rma-photos', 'rma-modal-preview')" class="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#132238] file:text-white cursor-pointer">
+          <div id="rma-modal-preview" class="grid grid-cols-4 gap-2 empty:hidden pt-1"></div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('rma-modal')" class="px-4 py-2 text-xs text-slate-500">Cancelar</button>
+          <button type="submit" id="rma-submit-btn" class="bg-[#132238] text-white px-4 py-2 rounded-xl text-xs font-medium">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALES PRODUCTO Y CLIENTE -->
+  <div id="product-modal" class="fixed inset-0 bg-slate-900/40 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+      <h3 class="font-bold text-base">Nuevo producto</h3>
+      <form onsubmit="createProduct(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <input type="text" id="prod-sku" required placeholder="Código SKU (THC-1001)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+          <input type="text" id="prod-cat" required placeholder="Categoría (Audio, Hogar)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        </div>
+        <input type="text" id="prod-name" required placeholder="Nombre del producto" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <input type="number" step="0.01" id="prod-price" required placeholder="Precio S/" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+          <input type="number" id="prod-stock" required placeholder="Stock de referencia" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('product-modal')" class="px-4 py-2 text-xs text-slate-500">Cancelar</button>
+          <button type="submit" class="bg-[#132238] text-white px-4 py-2 rounded-xl text-xs font-medium">Guardar producto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="customer-modal" class="fixed inset-0 bg-slate-900/40 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+      <h3 class="font-bold text-base">Nuevo cliente</h3>
+      <form onsubmit="createCustomer(event)" class="space-y-3">
+        <input type="text" id="cust-name" required placeholder="Nombre completo" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <input type="text" id="cust-doc" placeholder="DNI / RUC" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <input type="email" id="cust-email" placeholder="Correo electrónico" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <input type="text" id="cust-phone" placeholder="Teléfono" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('customer-modal')" class="px-4 py-2 text-xs text-slate-500">Cancelar</button>
+          <button type="submit" class="bg-[#132238] text-white px-4 py-2 rounded-xl text-xs font-medium">Guardar cliente</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
